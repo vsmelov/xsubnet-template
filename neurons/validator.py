@@ -18,6 +18,7 @@
 # DEALINGS IN THE SOFTWARE.
 
 
+import os
 import time
 
 # Bittensor
@@ -63,6 +64,16 @@ class Validator(BaseValidatorNeuron):
 # The main function parses the configuration and runs the validator.
 if __name__ == "__main__":
     with Validator() as validator:
+        # knx (konnex/034): the run loop lives in a daemon thread; if it dies or stops stepping
+        # the process must exit non-zero so docker (`unless-stopped`) restarts the container.
+        stall_after = float(os.environ.get("KNX_VALIDATOR_STALL_SECONDS", "10800"))
         while True:
             bt.logging.info(f"Validator running... {time.time()}")
             time.sleep(5)
+            if validator.thread is not None and not validator.thread.is_alive():
+                bt.logging.error("Validator run thread exited; terminating so the container restarts.")
+                os._exit(1)
+            last = getattr(validator, "last_step_at", None)
+            if last is not None and time.time() - last > stall_after:
+                bt.logging.error(f"No validator step for {time.time() - last:.0f}s; terminating so the container restarts.")
+                os._exit(1)
